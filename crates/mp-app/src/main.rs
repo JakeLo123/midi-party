@@ -180,8 +180,11 @@ const THEME_TEMPLATE: &str = r##"# midi-party theme.
 /// Creates the config files if they don't exist yet. A `theme.toml` that is
 /// still the verbatim copy an earlier build wrote is replaced by the overlay
 /// template so it stops pinning old colors.
+/// The config subfolder whose `.sf2` files the instrument picker lists.
+const SOUNDFONT_DIR: &str = "soundfonts";
+
 fn ensure_config_files(dir: &Path) {
-    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::create_dir_all(dir.join(SOUNDFONT_DIR));
     let theme_path = dir.join("theme.toml");
     if let Ok(text) = std::fs::read_to_string(&theme_path) {
         if text.starts_with("# midi-party default theme") {
@@ -382,7 +385,7 @@ impl App {
                 Err(e) => keys_error = Some(format!("--keys: {e}")),
             }
         }
-        let mut audio = Audio::open(&resolve_asset(args.sf2), &resolve_asset(args.drums_sf2)).map_err(|e| e.to_string());
+        let mut audio = Audio::open(&resolve_asset(args.sf2), &resolve_asset(args.drums_sf2), &config_dir.join(SOUNDFONT_DIR)).map_err(|e| e.to_string());
         let mut status = match &audio {
             Ok(a) => format!("audio ready at {} Hz", a.sample_rate),
             Err(e) => format!("audio unavailable: {e}"),
@@ -932,9 +935,9 @@ impl App {
 
     fn open_picker(&mut self, track: usize) {
         let Some(t) = self.editor.song.tracks.get(track).cloned() else { return };
-        let lists = self.audio.as_mut().ok().map(|a| a.presets_for(&t));
+        let fonts = self.audio.as_mut().ok().map(|a| a.presets_for(&t));
         self.close_overlays();
-        self.picker.open(track, &t, lists);
+        self.picker.open(track, &t, fonts);
     }
 
     fn open_quantize_panel(&mut self) {

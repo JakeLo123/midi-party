@@ -22,6 +22,7 @@ pub mod error;
 pub mod render;
 pub mod render_song;
 pub mod sequencer;
+pub mod sf2_presets;
 pub mod stream;
 pub mod synth;
 
@@ -29,4 +30,5 @@ pub use convert::{loop_seconds, render_song_from};
 pub use engine::{create_engine, AudioCmd, Engine, EngineHandle, Transport};
 pub use error::AudioError;
 pub use render_song::{BeatSegment, EventKind, RenderSong, RenderTrack, TimedEvent, TrackMix, DRUM_CHANNEL, MAX_TRACKS};
+pub use sf2_presets::{read_preset_headers, PresetHeader};
 pub use synth::{has_drum_kit, load_soundfont, SoundFontSynth, Synth};

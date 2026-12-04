@@ -11,10 +11,21 @@ cargo run -p mp-app --release
 ```
 
 Optional: a `.ron` project or `.mid` file to open, and `--sf2 <file>` for the
-default SoundFont. A tiny public-domain test bank ships in `assets/soundfonts/`;
-for real instruments download a General MIDI bank such as **GeneralUser GS**
-(32 MB) or **MuseScore_General** (MIT) and pass it with `--sf2`, or set it per
-track with `:sf2 path/to/bank.sf2 <preset>`.
+default SoundFont. A tiny public-domain test bank ships in `assets/soundfonts/`.
+
+## More instruments
+
+The instrument picker (`Ctrl+i`) lists every `.sf2` file in the `soundfonts/`
+folder of the config directory (see below), next to the built-in sounds. To get
+all 128 General MIDI instruments plus drum kits, run
+
+```bash
+scripts/fetch-soundfonts.sh
+```
+
+which downloads FluidR3_GM (MIT, 148 MB) into that folder. Any other SoundFont
+works the same way: drop it in the folder, or set it on one track with
+`:sf2 path/to/bank.sf2 <preset>`.
 
 ## Configuration
 
