@@ -602,7 +602,7 @@ pub fn parse(line: &str) -> Result<Command, CmdLineError> {
         "set_preset" => {
             a.at_most(1)?;
             a.required(0, "preset")?;
-            Command::SetPreset { preset: a.bounded(0, "preset", 0, 127, "expected a program 0-127")? }
+            Command::SetPreset { preset: a.bounded(0, "preset", 0, 127, "expected a program 0-127")?, sf2: None }
         }
         "set_drum_kit" => {
             a.at_most(1)?;
@@ -610,7 +610,7 @@ pub fn parse(line: &str) -> Result<Command, CmdLineError> {
                 None => 0,
                 Some(_) => a.bounded(0, "kit", 0, 127, "expected a kit 0-127")?,
             };
-            Command::SetDrumKit { kit }
+            Command::SetDrumKit { kit, sf2: None }
         }
         "open_instrument_picker" => Command::OpenInstrumentPicker,
         "edit_track_name" => Command::EditTrackName,
@@ -710,8 +710,8 @@ pub fn to_line(cmd: &Command) -> String {
         Command::NudgeTrackVolume { delta } | Command::NudgeTrackPan { delta } => vec![delta.to_string()],
         Command::SetTrackPan { value } => vec![value.to_string()],
         Command::SetTrackChannel { channel } => vec![(u32::from(*channel) + 1).to_string()],
-        Command::SetPreset { preset } => vec![preset.to_string()],
-        Command::SetDrumKit { kit } => vec![kit.to_string()],
+        Command::SetPreset { preset, .. } => vec![preset.to_string()],
+        Command::SetDrumKit { kit, .. } => vec![kit.to_string()],
         Command::SetInstrument { path, bank, preset } => {
             let path = match path {
                 Some(p) if !p.as_os_str().is_empty() => p.display().to_string(),
@@ -942,10 +942,10 @@ mod tests {
         assert_eq!(parse("sf2 gm.sf2 33 1"), Ok(Command::SetInstrument { path: Some("gm.sf2".into()), bank: 1, preset: 33 }));
         assert_eq!(parse("preset next"), Ok(Command::NextPreset));
         assert_eq!(parse("preset prev"), Ok(Command::PrevPreset));
-        assert_eq!(parse("preset 34"), Ok(Command::SetPreset { preset: 34 }));
-        assert_eq!(parse("drums"), Ok(Command::SetDrumKit { kit: 0 }));
-        assert_eq!(parse("drums 8"), Ok(Command::SetDrumKit { kit: 8 }));
-        assert_eq!(parse("kit 25"), Ok(Command::SetDrumKit { kit: 25 }));
+        assert_eq!(parse("preset 34"), Ok(Command::SetPreset { preset: 34, sf2: None }));
+        assert_eq!(parse("drums"), Ok(Command::SetDrumKit { kit: 0, sf2: None }));
+        assert_eq!(parse("drums 8"), Ok(Command::SetDrumKit { kit: 8, sf2: None }));
+        assert_eq!(parse("kit 25"), Ok(Command::SetDrumKit { kit: 25, sf2: None }));
         assert_eq!(parse("instruments"), Ok(Command::OpenInstrumentPicker));
         assert!(matches!(parse("preset 128"), Err(CmdLineError::BadArg { .. })));
         assert_eq!(parse("reverb 30"), Ok(Command::SetMasterReverb { percent: 30 }));

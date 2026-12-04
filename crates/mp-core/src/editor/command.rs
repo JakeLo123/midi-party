@@ -411,15 +411,23 @@ pub enum Command {
     /// Select the previous SoundFont preset on the current track, wrapping 0 → 127.
     /// Count: that many presets.
     PrevPreset,
-    /// Play General MIDI program `preset` (0..=127) on the current track, keeping its
-    /// SoundFont. A drum track moves to a free melodic channel. Count: ignored.
-    SetPreset { preset: u16 },
+    /// Play General MIDI program `preset` (0..=127) on the current track. `sf2`
+    /// switches the track to that SoundFont (an empty path is the app's default);
+    /// `None` keeps the track's. A drum track moves to a free melodic channel.
+    /// Count: ignored.
+    SetPreset {
+        preset: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sf2: Option<PathBuf>,
+    },
     /// Turn the current track into a drum track on MIDI channel 10 playing kit
     /// program `kit` (0 = the standard kit); a track still named `Track N` becomes
-    /// `Drums`. Count: ignored.
+    /// `Drums`. `sf2` works as in [`Command::SetPreset`]. Count: ignored.
     SetDrumKit {
         #[serde(default)]
         kit: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sf2: Option<PathBuf>,
     },
     /// Set the master reverb amount in percent, 0..=100 (clamped). Count: overrides
     /// `percent`.
@@ -740,8 +748,8 @@ impl Command {
             },
             Command::NextPreset => "Next preset".to_string(),
             Command::PrevPreset => "Previous preset".to_string(),
-            Command::SetPreset { preset } => format!("Play {}", crate::gm::program_name(*preset)),
-            Command::SetDrumKit { kit } => match crate::gm::drum_kit_name(*kit) {
+            Command::SetPreset { preset, .. } => format!("Play {}", crate::gm::program_name(*preset)),
+            Command::SetDrumKit { kit, .. } => match crate::gm::drum_kit_name(*kit) {
                 Some(name) => format!("Drums: {name} kit"),
                 None => format!("Drums: kit {kit}"),
             },
@@ -984,8 +992,8 @@ impl Command {
             Command::SetInstrument { path: None, bank: 0, preset: 0 },
             Command::NextPreset,
             Command::PrevPreset,
-            Command::SetPreset { preset: 33 },
-            Command::SetDrumKit { kit: 0 },
+            Command::SetPreset { preset: 33, sf2: None },
+            Command::SetDrumKit { kit: 0, sf2: None },
             Command::SetMasterReverb { percent: 25 },
             Command::ShowLane { kind: Some(LaneKind::Sustain) },
             Command::CycleLane,

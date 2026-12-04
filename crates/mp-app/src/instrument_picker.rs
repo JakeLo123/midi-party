@@ -1,5 +1,5 @@
-//! The instrument picker: a keyboard-driven list of every sound the current
-//! track's SoundFonts offer, instruments first and drum kits after. Moving the
+//! The instrument picker: a keyboard-driven list of every sound the app's
+//! SoundFonts offer, font by font, instruments before drum kits. Moving the
 //! highlight previews a sound; Enter makes it the track's instrument.
 
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use egui::{Align2, RichText, Stroke, Vec2};
 use mp_core::{drum_kit_name, program_name, Command, Instrument, Track, DRUM_CHANNEL};
 
-use crate::bridge::PresetList;
+use crate::bridge::FontPresets;
 use crate::theme::Theme;
 
 /// One row of the picker.
@@ -16,6 +16,10 @@ pub struct Entry {
     pub drums: bool,
     /// The SoundFont to preview it with; empty when no audio is available.
     pub font: PathBuf,
+    /// What a pick stores as the track's SoundFont; `None` keeps the track's own.
+    pub sf2: Option<PathBuf>,
+    /// The font's name, shown as the group heading.
+    pub source: String,
     pub bank: u16,
     pub program: u8,
     pub name: String,
@@ -25,9 +29,9 @@ impl Entry {
     /// The command that makes this sound the track's instrument.
     pub fn command(&self) -> Command {
         if self.drums {
-            Command::SetDrumKit { kit: u16::from(self.program) }
+            Command::SetDrumKit { kit: u16::from(self.program), sf2: self.sf2.clone() }
         } else {
-            Command::SetPreset { preset: u16::from(self.program) }
+            Command::SetPreset { preset: u16::from(self.program), sf2: self.sf2.clone() }
         }
     }
 
@@ -74,6 +78,8 @@ fn general_midi_entries() -> Vec<Entry> {
     let instruments = (0u8..=127).map(|program| Entry {
         drums: false,
         font: PathBuf::new(),
+        sf2: None,
+        source: "General MIDI".to_string(),
         bank: 0,
         program,
         name: program_name(u16::from(program)).to_string(),
@@ -82,6 +88,8 @@ fn general_midi_entries() -> Vec<Entry> {
         drum_kit_name(u16::from(program)).map(|name| Entry {
             drums: true,
             font: PathBuf::new(),
+            sf2: None,
+            source: "General MIDI".to_string(),
             bank: 128,
             program,
             name: name.to_string(),
@@ -90,50 +98,58 @@ fn general_midi_entries() -> Vec<Entry> {
     instruments.chain(kits).collect()
 }
 
-fn entries_from(lists: (PresetList, PresetList)) -> Vec<Entry> {
-    let (melodic, drums) = lists;
-    let melodic_font = melodic.font;
-    let drum_font = drums.font;
-    melodic
-        .presets
+fn entries_from(fonts: Vec<FontPresets>) -> Vec<Entry> {
+    fonts
         .into_iter()
-        .map(|p| Entry { drums: false, font: melodic_font.clone(), bank: p.bank, program: p.program, name: p.name })
-        .chain(drums.presets.into_iter().map(|p| Entry {
-            drums: true,
-            font: drum_font.clone(),
-            bank: p.bank,
-            program: p.program,
-            name: p.name,
-        }))
+        .flat_map(|f| {
+            let instruments = f.instruments.into_iter().map(move |p| (false, p));
+            let kits = f.kits.into_iter().map(move |p| (true, p));
+            let (font, store, label) = (f.font, f.store, f.label);
+            instruments.chain(kits).map(move |(drums, p)| Entry {
+                drums,
+                font: font.clone(),
+                sf2: Some(store.clone()),
+                source: label.clone(),
+                bank: p.bank,
+                program: p.program,
+                name: p.name,
+            })
+        })
         .collect()
 }
 
 impl InstrumentPicker {
-    /// Opens the picker for `track`, highlighting its current sound. `lists` is what
-    /// its SoundFonts offer; `None` falls back to the General MIDI names.
-    pub fn open(&mut self, track_index: usize, track: &Track, lists: Option<(PresetList, PresetList)>) {
-        self.entries = match lists {
-            Some(lists) => entries_from(lists),
+    /// Opens the picker for `track`, highlighting its current sound. `fonts` is what
+    /// the app's SoundFonts offer; `None` falls back to the General MIDI names.
+    pub fn open(&mut self, track_index: usize, track: &Track, fonts: Option<Vec<FontPresets>>) {
+        self.entries = match fonts {
+            Some(fonts) => entries_from(fonts),
             None => general_midi_entries(),
         };
         if self.entries.is_empty() {
             self.entries = general_midi_entries();
         }
-        let Instrument::SoundFont { preset, .. } = &track.instrument;
-        let current = self.entries.iter().position(|e| e.drums == track.is_drums() && u16::from(e.program) == *preset);
+        let Instrument::SoundFont { path, preset, .. } = &track.instrument;
+        let is_current = |e: &Entry| {
+            e.drums == track.is_drums() && u16::from(e.program) == *preset && e.sf2.as_ref().is_none_or(|p| p == path)
+        };
+        let current = self.entries.iter().position(is_current);
         self.track = track_index;
         self.filter.clear();
         self.selected = current.unwrap_or(0);
         self.open = true;
     }
 
+    /// Entries matching every word of the filter, by sound name, font name or program number.
     fn visible(&self) -> Vec<usize> {
-        let needle = self.filter.to_lowercase();
+        let filter = self.filter.to_lowercase();
+        let terms: Vec<&str> = filter.split_whitespace().collect();
         self.entries
             .iter()
             .enumerate()
             .filter(|(_, e)| {
-                needle.is_empty() || e.name.to_lowercase().contains(&needle) || e.program.to_string() == needle
+                let haystack = format!("{} {}", e.source, e.name).to_lowercase();
+                terms.iter().all(|t| haystack.contains(t) || e.program.to_string() == *t)
             })
             .map(|(i, _)| i)
             .collect()
@@ -224,7 +240,7 @@ impl InstrumentPicker {
                 ui.label(RichText::new("Instrument").font(theme.bold(theme.font_size + 1.0)).color(theme.color("status_mode")));
                 ui.add(
                     egui::Label::new(
-                        mono("Up/Down to hear each sound · Enter picks it · type to filter · Escape closes.")
+                        mono("Up/Down to hear each sound · Enter picks it · type to filter by sound or font · Escape closes.")
                             .color(theme.color("status_dim")),
                     )
                     .wrap(),
@@ -233,13 +249,14 @@ impl InstrumentPicker {
                 ui.label(mono(&format!("filter: {}▏", self.filter)).color(theme.color("status_fg")));
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    let mut group: Option<bool> = None;
+                    let mut group: Option<(&str, bool)> = None;
                     for (pos, index) in visible.iter().enumerate() {
                         let entry = &self.entries[*index];
-                        if group != Some(entry.drums) {
-                            group = Some(entry.drums);
+                        if group != Some((&entry.source, entry.drums)) {
+                            group = Some((&entry.source, entry.drums));
                             ui.add_space(if pos == 0 { 0.0 } else { 8.0 });
-                            ui.label(heading(if entry.drums { "Drums" } else { "Instruments" }).color(theme.color("accent")));
+                            let kind = if entry.drums { "Drums" } else { "Instruments" };
+                            ui.label(heading(&format!("{kind} · {}", entry.source)).color(theme.color("accent")));
                         }
                         let selected = pos == self.selected;
                         let bg = if selected { theme.color("lane_current") } else { theme.color("status_bg") };
@@ -268,19 +285,21 @@ mod tests {
     use super::*;
     use crate::bridge::PresetInfo;
 
-    fn lists() -> (PresetList, PresetList) {
-        let melodic = PresetList {
-            font: PathBuf::from("gm.sf2"),
-            presets: vec![
-                PresetInfo { bank: 0, program: 0, name: "Piano".into() },
-                PresetInfo { bank: 0, program: 33, name: "Finger Bass".into() },
-            ],
+    fn font(label: &str, store: &str, instruments: &[(u8, &str)], kits: &[(u8, &str)]) -> FontPresets {
+        let info = |bank: u16, list: &[(u8, &str)]| -> Vec<PresetInfo> {
+            list.iter().map(|(program, name)| PresetInfo { bank, program: *program, name: name.to_string() }).collect()
         };
-        let drums = PresetList {
-            font: PathBuf::from("kit.sf2"),
-            presets: vec![PresetInfo { bank: 128, program: 0, name: "Standard".into() }],
-        };
-        (melodic, drums)
+        FontPresets {
+            font: PathBuf::from(format!("{label}.sf2")),
+            store: PathBuf::from(store),
+            label: label.to_string(),
+            instruments: info(0, instruments),
+            kits: info(128, kits),
+        }
+    }
+
+    fn lists() -> Vec<FontPresets> {
+        vec![font("gm", "", &[(0, "Piano"), (33, "Finger Bass")], &[]), font("kit", "", &[], &[(0, "Standard")])]
     }
 
     #[test]
@@ -296,7 +315,7 @@ mod tests {
             Outcome::Audition(e) => {
                 assert_eq!(e.name, "Finger Bass");
                 assert_eq!(e.preview_key(), 60);
-                assert_eq!(e.command(), Command::SetPreset { preset: 33 });
+                assert_eq!(e.command(), Command::SetPreset { preset: 33, sf2: Some(PathBuf::new()) });
             }
             other => panic!("{other:?}"),
         }
@@ -305,7 +324,7 @@ mod tests {
         assert_eq!(picker.handle_chord("End"), Outcome::Audition(picker.entries[2].clone()));
         match picker.handle_chord("Enter") {
             Outcome::Pick(e) => {
-                assert_eq!(e.command(), Command::SetDrumKit { kit: 0 });
+                assert_eq!(e.command(), Command::SetDrumKit { kit: 0, sf2: Some(PathBuf::new()) });
                 assert_eq!(e.preview_channel(), DRUM_CHANNEL);
             }
             other => panic!("{other:?}"),
@@ -338,5 +357,26 @@ mod tests {
         assert_eq!(picker.entries.len(), 128 + 9);
         assert_eq!(picker.highlighted().unwrap().name, "Acoustic Grand Piano");
         assert!(picker.entries.iter().any(|e| e.drums && e.name == "TR-808"));
+    }
+
+    #[test]
+    fn lists_every_font_and_finds_the_current_sound_in_the_tracks_own_font() {
+        let mut fonts = lists();
+        fonts.push(font("FluidR3_GM", "/lib/FluidR3_GM.sf2", &[(0, "Yamaha Grand Piano"), (33, "Fingered Bass")], &[(0, "Standard")]));
+        let mut track = Track::new("Bass");
+        track.instrument = Instrument::SoundFont { path: PathBuf::from("/lib/FluidR3_GM.sf2"), bank: 0, preset: 33 };
+        let mut picker = InstrumentPicker::default();
+        picker.open(0, &track, Some(fonts));
+        let current = picker.highlighted().unwrap();
+        assert_eq!(current.name, "Fingered Bass");
+        assert_eq!(
+            current.command(),
+            Command::SetPreset { preset: 33, sf2: Some(PathBuf::from("/lib/FluidR3_GM.sf2")) }
+        );
+
+        picker.handle_text("fluid stand");
+        let found = picker.highlighted().unwrap();
+        assert_eq!((found.source.as_str(), found.drums), ("FluidR3_GM", true), "words match the font and the sound");
+        assert_eq!(picker.visible().len(), 1);
     }
 }
