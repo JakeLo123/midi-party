@@ -1,0 +1,54 @@
+name: Release
+
+# A pushed v* tag builds the Mac app and publishes it as a GitHub release.
+# Pull requests that touch the build, and manual runs, only build it and keep
+# the zip as a downloadable artifact on the run page.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/bundle-macos.sh
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build MIDI Party.app
+        run: scripts/bundle-macos.sh
+
+      # The zip name carries no version so that
+      # releases/latest/download/MIDI-Party-mac.zip always points at the newest build.
+      - name: Zip
+        run: ditto -c -k --keepParent "target/bundle/MIDI Party.app" MIDI-Party-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MIDI-Party-mac
+          path: MIDI-Party-mac.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v heading="## $version" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" MIDI-Party-mac.zip \
+            --title "MIDI Party $version" \
+            --notes-file notes.md
