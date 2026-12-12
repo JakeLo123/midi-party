@@ -590,8 +590,8 @@ impl Editor {
             Command::ToggleMute => self.toggle_mute(self.track_index, &mut ev)?,
             Command::ToggleSolo => self.toggle_solo(self.track_index, &mut ev)?,
             Command::SetTrackChannel { channel } => self.set_track_channel(*channel, &mut ev)?,
-            Command::SetPreset { preset } => self.set_preset(*preset, &mut ev)?,
-            Command::SetDrumKit { kit } => self.set_drum_kit(*kit, &mut ev)?,
+            Command::SetPreset { preset, sf2 } => self.set_preset(*preset, sf2.clone(), &mut ev)?,
+            Command::SetDrumKit { kit, sf2 } => self.set_drum_kit(*kit, sf2.clone(), &mut ev)?,
             Command::SetInstrument { path, bank, preset } => self.set_instrument(path.clone(), *bank, *preset, &mut ev)?,
             Command::NextPreset => self.step_preset(i64::from(n), &mut ev)?,
             Command::PrevPreset => self.step_preset(-i64::from(n), &mut ev)?,
@@ -1605,15 +1605,15 @@ impl Editor {
         Ok(())
     }
 
-    /// Plays General MIDI program `preset` on the track's SoundFont; a drum track
-    /// leaves channel 10 for a free melodic channel.
-    fn set_preset(&mut self, preset: u16, ev: &mut Vec<EditorEvent>) -> Result<(), EditError> {
+    /// Plays General MIDI program `preset` on `sf2`, or on the track's SoundFont when
+    /// that is `None`; a drum track leaves channel 10 for a free melodic channel.
+    fn set_preset(&mut self, preset: u16, sf2: Option<std::path::PathBuf>, ev: &mut Vec<EditorEvent>) -> Result<(), EditError> {
         if preset > MAX_PRESET {
             return Err(EditError::BadValue(format!("preset {preset} is not 0-{MAX_PRESET}")));
         }
         let track = self.current_track()?;
         let Instrument::SoundFont { path, .. } = &track.instrument;
-        let instrument = Instrument::SoundFont { path: path.clone(), bank: 0, preset };
+        let instrument = Instrument::SoundFont { path: sf2.unwrap_or_else(|| path.clone()), bank: 0, preset };
         let channel = if track.is_drums() { self.song.free_channel() } else { track.channel };
         if track.instrument != instrument || track.channel != channel {
             self.commit(None);
@@ -1626,15 +1626,15 @@ impl Editor {
         Ok(())
     }
 
-    /// Puts the track on channel 10 with drum kit `kit`, naming it `Drums` unless the
-    /// user already named it.
-    fn set_drum_kit(&mut self, kit: u16, ev: &mut Vec<EditorEvent>) -> Result<(), EditError> {
+    /// Puts the track on channel 10 with drum kit `kit` from `sf2` (or the track's
+    /// SoundFont when `None`), naming it `Drums` unless the user already named it.
+    fn set_drum_kit(&mut self, kit: u16, sf2: Option<std::path::PathBuf>, ev: &mut Vec<EditorEvent>) -> Result<(), EditError> {
         if kit > MAX_PRESET {
             return Err(EditError::BadValue(format!("kit {kit} is not 0-{MAX_PRESET}")));
         }
         let track = self.current_track()?;
         let Instrument::SoundFont { path, .. } = &track.instrument;
-        let instrument = Instrument::SoundFont { path: path.clone(), bank: 0, preset: kit };
+        let instrument = Instrument::SoundFont { path: sf2.unwrap_or_else(|| path.clone()), bank: 0, preset: kit };
         let rename = is_default_track_name(&track.name);
         if track.instrument != instrument || !track.is_drums() || rename {
             self.commit(None);

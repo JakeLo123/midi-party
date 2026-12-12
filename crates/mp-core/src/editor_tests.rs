@@ -2316,7 +2316,7 @@ fn new_tracks_take_distinct_melodic_channels() {
 #[test]
 fn drum_kit_moves_the_track_to_channel_ten_and_names_it() {
     let mut e = Editor::new(song3());
-    let ev = e.execute(&Command::SetDrumKit { kit: 0 }, None).unwrap();
+    let ev = e.execute(&Command::SetDrumKit { kit: 0, sf2: None }, None).unwrap();
     assert!(has_song_changed(&ev));
     assert!(e.song.tracks[0].is_drums());
     assert_eq!(e.song.tracks[0].name, "Drums");
@@ -2324,7 +2324,7 @@ fn drum_kit_moves_the_track_to_channel_ten_and_names_it() {
     assert_eq!(last_status(&ev), "Drums: Standard on 1/1: Drums");
 
     e.execute(&Command::RenameTrack { name: "Beat".to_string() }, None).unwrap();
-    let ev = e.execute(&Command::SetDrumKit { kit: 8 }, None).unwrap();
+    let ev = e.execute(&Command::SetDrumKit { kit: 8, sf2: None }, None).unwrap();
     assert_eq!(e.song.tracks[0].name, "Beat", "a name the user chose is kept");
     assert_eq!(last_status(&ev), "Drums: Room on 1/1: Beat");
 
@@ -2335,16 +2335,34 @@ fn drum_kit_moves_the_track_to_channel_ten_and_names_it() {
 }
 
 #[test]
+fn a_pick_from_another_soundfont_switches_font_and_preset_in_one_step() {
+    let mut e = Editor::new(song3());
+    let gm = PathBuf::from("sounds/FluidR3_GM.sf2");
+    e.execute(&Command::SetPreset { preset: 40, sf2: Some(gm.clone()) }, None).unwrap();
+    assert_eq!(e.song.tracks[0].instrument, Instrument::SoundFont { path: gm.clone(), bank: 0, preset: 40 });
+
+    e.execute(&Command::SetPreset { preset: 41, sf2: None }, None).unwrap();
+    assert_eq!(e.song.tracks[0].instrument, Instrument::SoundFont { path: gm.clone(), bank: 0, preset: 41 }, "None keeps the font");
+
+    e.execute(&Command::SetDrumKit { kit: 0, sf2: Some(PathBuf::new()) }, None).unwrap();
+    assert!(e.song.tracks[0].is_drums());
+    assert_eq!(e.song.tracks[0].instrument, Instrument::SoundFont { path: PathBuf::new(), bank: 0, preset: 0 }, "an empty path is the default");
+
+    e.execute(&Command::Undo, None).unwrap();
+    assert_eq!(e.song.tracks[0].instrument, Instrument::SoundFont { path: gm, bank: 0, preset: 41 });
+}
+
+#[test]
 fn a_preset_takes_a_drum_track_back_to_a_melodic_channel() {
     let mut e = Editor::new(song3());
     e.execute(&Command::AddTrack, None).unwrap();
-    e.execute(&Command::SetDrumKit { kit: 0 }, None).unwrap();
+    e.execute(&Command::SetDrumKit { kit: 0, sf2: None }, None).unwrap();
     assert_eq!(e.song.tracks[1].channel, DRUM_CHANNEL);
-    let ev = e.execute(&Command::SetPreset { preset: 33 }, None).unwrap();
+    let ev = e.execute(&Command::SetPreset { preset: 33, sf2: None }, None).unwrap();
     assert_eq!(e.song.tracks[1].channel, 1, "the lowest channel no other track uses");
     assert_eq!(e.song.tracks[1].name, "Drums", "the name is left alone");
     assert_eq!(last_status(&ev), "Electric Bass (finger) on 2/2: Drums");
-    assert!(matches!(e.execute(&Command::SetPreset { preset: 128 }, None), Err(EditError::BadValue(_))));
+    assert!(matches!(e.execute(&Command::SetPreset { preset: 128, sf2: None }, None), Err(EditError::BadValue(_))));
 }
 
 #[test]
@@ -2352,7 +2370,7 @@ fn duplicating_keeps_drums_on_channel_ten_but_melodic_copies_get_their_own() {
     let mut e = Editor::new(song3());
     e.execute(&Command::DuplicateTrack, None).unwrap();
     assert_eq!(e.song.tracks[1].channel, 1);
-    e.execute(&Command::SetDrumKit { kit: 0 }, None).unwrap();
+    e.execute(&Command::SetDrumKit { kit: 0, sf2: None }, None).unwrap();
     e.execute(&Command::DuplicateTrack, None).unwrap();
     assert_eq!(e.song.tracks[2].channel, DRUM_CHANNEL);
 }
