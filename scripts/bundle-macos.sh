@@ -65,4 +65,8 @@ cat > "$contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# An ad-hoc signature (no Apple account) lets a downloaded copy open through
+# "Open Anyway" instead of being reported as damaged.
+codesign --force --deep --sign - "$bundle"
+
 echo "$bundle"
