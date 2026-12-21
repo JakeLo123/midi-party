@@ -96,6 +96,15 @@ fn auditioned(ev: &[EditorEvent]) -> usize {
     .sum()
 }
 
+fn auditioned_pitches(ev: &[EditorEvent]) -> Vec<u8> {
+    ev.iter().filter_map(|e| match e {
+        EditorEvent::Audition(n) => Some(n.iter().map(|n| n.pitch)),
+        _ => None,
+    })
+    .flatten()
+    .collect()
+}
+
 fn status(ev: &[EditorEvent]) -> Vec<&str> {
     ev.iter().filter_map(|e| match e {
         EditorEvent::Status(s) => Some(s.as_str()),
@@ -593,6 +602,7 @@ fn move_selected_in_pitch_and_clamps_as_a_group() {
     let ev = drive_with(&mut e, &mut k, "a Alt+Up");
     assert_eq!(pitches(&e), vec![61, 65, 68]);
     assert_eq!(e.cursor.pitch, 61);
+    assert_eq!(auditioned_pitches(&ev), vec![61], "only the first note of the group sounds");
     assert_eq!(last_status(&ev), "moved 3 notes +1 st");
     drive_with(&mut e, &mut k, "Alt+Shift+Down");
     assert_eq!(pitches(&e), vec![49, 53, 56]);
@@ -725,7 +735,7 @@ fn transpose_selected() {
     drive_with(&mut e, &mut k, "a");
     let ev = e.execute(&cmdline::parse("t 12").unwrap(), None).unwrap();
     assert_eq!(pitches(&e), vec![72, 76, 79]);
-    assert_eq!(auditioned(&ev), 3);
+    assert_eq!(auditioned_pitches(&ev), vec![72], "only the first note of the group sounds");
     assert_eq!(last_status(&ev), "transposed 3 notes +12 st");
     e.execute(&down, None).unwrap();
     e.execute(&down, None).unwrap();

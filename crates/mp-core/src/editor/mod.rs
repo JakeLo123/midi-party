@@ -929,8 +929,9 @@ impl Editor {
                     return Err(EditError::OutOfRange("notes are already at the pitch limit".to_string()));
                 }
                 self.commit(Some("move_selected"));
-                let moved = edit_ops::shift_pitch(self.track_mut(), &ids, delta);
+                let mut moved = edit_ops::shift_pitch(self.track_mut(), &ids, delta);
                 self.cursor.pitch = (i32::from(self.cursor.pitch) + delta).clamp(0, i32::from(edit_ops::MAX_PITCH)) as u8;
+                moved.truncate(1);
                 ev.push(EditorEvent::SongChanged);
                 ev.push(EditorEvent::Audition(moved));
                 ev.push(EditorEvent::Status(format!("moved {count} note{} {delta:+} st", plural(count))));
@@ -1234,8 +1235,9 @@ impl Editor {
             return Err(EditError::OutOfRange("notes are already at the pitch limit".to_string()));
         }
         self.commit(Some("transpose"));
-        let moved = edit_ops::shift_pitch(self.track_mut(), &ids, delta);
+        let mut moved = edit_ops::shift_pitch(self.track_mut(), &ids, delta);
         let count = moved.len();
+        moved.truncate(1);
         ev.push(EditorEvent::SongChanged);
         ev.push(EditorEvent::Audition(moved));
         ev.push(EditorEvent::Status(format!("transposed {count} note{} {delta:+} st", plural(count))));
